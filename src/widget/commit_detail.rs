@@ -111,7 +111,6 @@ pub struct CommitDetail<'a> {
     refs: &'a Vec<Ref>,
     ctx: Rc<AppContext>,
     head_branch_name: Option<String>,
-    is_head_commit: bool,
     /// The graph lane color of this commit, which the commit list paints its
     /// branch labels with. Without it (a commit opened from a PR, not in the
     /// list) the labels fall back to the branch color table.
@@ -131,7 +130,6 @@ impl<'a> CommitDetail<'a> {
         refs: &'a Vec<Ref>,
         ctx: Rc<AppContext>,
         head_branch_name: Option<String>,
-        is_head_commit: bool,
     ) -> Self {
         Self {
             commit,
@@ -139,7 +137,6 @@ impl<'a> CommitDetail<'a> {
             refs,
             ctx,
             head_branch_name,
-            is_head_commit,
             graph_color: None,
             pr_origin: None,
             preview_lines: &[],
@@ -170,58 +167,6 @@ impl<'a> CommitDetail<'a> {
         self
     }
 }
-
-/// Display label + the global `UserEvent` it dispatches. The on-screen
-/// key glyph is looked up from `KeyBinds` at render time so a rebind
-/// in the user's config shows up in the panel automatically, no need
-/// to keep these strings in sync with `assets/default-keybind.toml`.
-pub const COMMIT_ACTIONS: &[(&str, crate::event::UserEvent)] = &[
-    ("Add Tag", crate::event::UserEvent::AddTag),
-    ("Blame", crate::event::UserEvent::Blame),
-    ("Create Branch", crate::event::UserEvent::CreateBranch),
-    ("Checkout", crate::event::UserEvent::Checkout),
-    ("Cherry Pick", crate::event::UserEvent::CherryPick),
-    ("Revert", crate::event::UserEvent::Revert),
-    ("Drop", crate::event::UserEvent::Drop),
-    ("Merge into current", crate::event::UserEvent::Merge),
-    ("Rebase current on", crate::event::UserEvent::Rebase),
-    ("Reset current to", crate::event::UserEvent::Reset),
-    ("Squash with parent", crate::event::UserEvent::Squash),
-    ("Amend", crate::event::UserEvent::AmendCommit),
-];
-
-/// Actions slice to use: HEAD commit gets Amend, others don't.
-/// Squash is available for every non-initial commit (parent existence
-/// checked at apply-time), so it's part of the shared prefix.
-pub fn commit_actions(is_head_commit: bool) -> &'static [(&'static str, crate::event::UserEvent)] {
-    if is_head_commit {
-        COMMIT_ACTIONS
-    } else {
-        &COMMIT_ACTIONS[..11]
-    }
-}
-
-/// Map a `UserEvent` to its `[scope.detail]` action name when the
-/// event has no global binding (Revert today, `v` is already taken
-/// globally by `clean_untracked`).
-fn scoped_action_name(event: crate::event::UserEvent) -> Option<&'static str> {
-    match event {
-        crate::event::UserEvent::Revert => Some("revert"),
-        _ => None,
-    }
-}
-
-pub const STASH_ACTIONS: &[(&str, crate::event::UserEvent)] = &[
-    ("Apply Stash", crate::event::UserEvent::ApplyStash),
-    ("Pop Stash", crate::event::UserEvent::PopStash),
-    ("Drop Stash", crate::event::UserEvent::DropStash),
-    (
-        "Create Branch from Stash",
-        crate::event::UserEvent::CreateBranchFromStash,
-    ),
-    ("Copy Stash Name", crate::event::UserEvent::CopyStashName),
-    ("Copy Stash Hash", crate::event::UserEvent::CopyStashHash),
-];
 
 impl StatefulWidget for CommitDetail<'_> {
     type State = CommitDetailState;
@@ -489,11 +434,6 @@ impl CommitDetail<'_> {
             .style(Style::default().fg(self.ctx.color_theme.fg))
             .scroll((state.preview_offset.min(u16::MAX as usize) as u16, 0))
             .render(content_inner, buf);
-    }
-
-    fn is_stash(&self) -> bool {
-        use crate::git::CommitType;
-        matches!(self.commit.commit_type, CommitType::Stash)
     }
 
     fn contents(&self, width: u16) -> (Vec<Line<'_>>, Vec<Line<'_>>, usize) {
@@ -898,7 +838,7 @@ mod tests {
         let changes = Vec::new();
         let refs = Vec::new();
         let ctx = Rc::new(AppContext::default());
-        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None, false);
+        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None);
 
         let (label_lines, value_lines, _) = detail.contents(80);
         let labels = label_lines
@@ -923,7 +863,7 @@ mod tests {
         let changes = Vec::new();
         let refs = Vec::new();
         let ctx = Rc::new(AppContext::default());
-        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None, false);
+        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None);
 
         let (label_lines, _, _) = detail.contents(80);
         assert_eq!(line_text(&label_lines[0]).trim(), "Author:");
@@ -946,7 +886,7 @@ mod tests {
         }];
         let refs = Vec::new();
         let ctx = Rc::new(AppContext::default());
-        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None, false);
+        let detail = CommitDetail::new(&commit, &changes, &refs, ctx, None);
 
         let (labels, values, changes_start) = detail.contents(40);
         // Every row fits the 37 columns the value paragraph can draw, and the
@@ -992,7 +932,7 @@ mod tests {
         let ctx = Rc::new(AppContext::default());
         for width in [60u16, 90, 140] {
             let area = Rect::new(0, 0, width, 30);
-            let detail = CommitDetail::new(&commit, &changes, &refs, ctx.clone(), None, false);
+            let detail = CommitDetail::new(&commit, &changes, &refs, ctx.clone(), None);
             let expected = detail.changes_start_in(area);
             let mut buf = Buffer::empty(area);
             let mut state = CommitDetailState::default();
