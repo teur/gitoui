@@ -3795,7 +3795,7 @@ impl App<'_> {
                         .diff_footer_hint()
                         .unwrap_or_else(|| format!("⌘ {}", g(UserEvent::FullCopy, "copy-path"))),
                     View::Detail(_) => format!(
-                        "⌘ ⇆:prev/next▕▏Ctrl+↑↓:resize▕▏Ctrl+←→:diff-width▕▏{}▕▏{}▕▏{}▕▏{}",
+                        "⌘ ⇆:prev/next▕▏Ctrl+hjkl/arrows:resize▕▏{}▕▏{}▕▏{}▕▏{}",
                         g(UserEvent::FileHistory, "history"),
                         g(UserEvent::FullCopy, "msg"),
                         g(UserEvent::ShortCopy, "hash"),

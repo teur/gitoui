@@ -213,6 +213,23 @@ impl<'a> DetailView<'a> {
                     self.content_width_percent = (self.content_width_percent + 5).min(80);
                     return;
                 }
+                KeyCode::Char('h') | KeyCode::Backspace => {
+                    self.content_width_percent =
+                        self.content_width_percent.saturating_sub(5).max(20);
+                    return;
+                }
+                KeyCode::Char('l') => {
+                    self.content_width_percent = (self.content_width_percent + 5).min(80);
+                    return;
+                }
+                KeyCode::Char('j') | KeyCode::Enter => {
+                    self.adjust_detail_height(-2);
+                    return;
+                }
+                KeyCode::Char('k') => {
+                    self.adjust_detail_height(2);
+                    return;
+                }
                 _ => {}
             }
         }
