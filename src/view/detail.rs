@@ -121,8 +121,18 @@ pub struct DetailView<'a> {
     tx: Sender,
     list_height: usize,
     detail_area: Option<Rect>,
+    view_area: Option<Rect>,
+    detail_height_override: Option<u16>,
+    content_width_percent: u16,
+    resize_drag: Option<ResizeDivider>,
     preview_key: Option<(String, usize)>,
     preview_lines: Vec<crate::git::diff::DiffLine>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResizeDivider {
+    TreeDetails,
+    DetailsDiff,
 }
 
 impl<'a> DetailView<'a> {
@@ -149,6 +159,10 @@ impl<'a> DetailView<'a> {
             tx,
             list_height: 0,
             detail_area: None,
+            view_area: None,
+            detail_height_override: None,
+            content_width_percent: 60,
+            resize_drag: None,
             preview_key: None,
             preview_lines: Vec::new(),
         }
@@ -179,6 +193,29 @@ impl<'a> DetailView<'a> {
     pub fn handle_event(&mut self, event_with_count: UserEventWithCount, key: KeyEvent) {
         let event = event_with_count.event;
         let count = event_with_count.count;
+
+        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Up => {
+                    self.adjust_detail_height(2);
+                    return;
+                }
+                KeyCode::Down => {
+                    self.adjust_detail_height(-2);
+                    return;
+                }
+                KeyCode::Left => {
+                    self.content_width_percent = self.content_width_percent.saturating_sub(5).max(20);
+                    return;
+                }
+                KeyCode::Right => {
+                    self.content_width_percent = (self.content_width_percent + 5).min(80);
+                    return;
+                }
+                _ => {}
+            }
+        }
 
         // Per-view shortcut: `revert` is scoped to [scope.detail] because
         // `v` is taken globally by `clean_untracked` (uncommitted view).
@@ -444,6 +481,7 @@ impl<'a> DetailView<'a> {
     }
 
     pub fn render(&mut self, f: &mut Frame, area: Rect) {
+        self.view_area = Some(area);
         self.update_diff_preview();
         let [list_area, detail_area] = self.split_areas(area);
         self.detail_area = Some(detail_area);
@@ -468,6 +506,7 @@ impl<'a> DetailView<'a> {
             self.is_head_commit(),
         )
         .with_preview_lines(&self.preview_lines)
+        .with_content_width_percent(self.content_width_percent)
         .with_graph_color(graph_color)
         .with_pr_origin(self.pr_origin.as_ref().map(|o| o.number));
         f.render_stateful_widget(commit_detail, detail_area, &mut self.commit_detail_state);
@@ -571,9 +610,57 @@ impl<'a> DetailView<'a> {
     }
 
     fn split_areas(&self, area: Rect) -> [Rect; 2] {
-        let detail_height =
-            crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5);
+        let default_height = crate::view::adaptive_detail_height(
+            area.height,
+            self.ctx.ui_config.detail.height,
+            5,
+        );
+        let detail_height = self
+            .detail_height_override
+            .unwrap_or(default_height)
+            .clamp(5.min(area.height), area.height.saturating_sub(5).max(5.min(area.height)));
         Layout::vertical([Constraint::Min(0), Constraint::Length(detail_height)]).areas(area)
+    }
+
+    fn adjust_detail_height(&mut self, delta: i16) {
+        let Some(area) = self.view_area else { return };
+        let default = crate::view::adaptive_detail_height(
+            area.height,
+            self.ctx.ui_config.detail.height,
+            5,
+        );
+        let current = self.detail_height_override.unwrap_or(default) as i32;
+        let min = 5.min(area.height) as i32;
+        let max = area.height.saturating_sub(5).max(5.min(area.height)) as i32;
+        self.detail_height_override = Some((current + delta as i32).clamp(min, max) as u16);
+    }
+
+    pub fn handle_mouse_drag(&mut self, col: u16, row: u16) -> bool {
+        let Some(divider) = self.resize_drag else { return false };
+        match divider {
+            ResizeDivider::TreeDetails => {
+                if let Some(area) = self.view_area {
+                    let desired = area.y.saturating_add(area.height).saturating_sub(row);
+                    let min = 5.min(area.height);
+                    let max = area.height.saturating_sub(5).max(min);
+                    self.detail_height_override = Some(desired.clamp(min, max));
+                }
+            }
+            ResizeDivider::DetailsDiff => {
+                if let Some(area) = self.detail_area {
+                    if area.width > 0 {
+                        let relative = col.saturating_sub(area.x) as u32;
+                        self.content_width_percent = ((relative * 100 / area.width as u32) as u16)
+                            .clamp(20, 80);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub fn handle_mouse_release(&mut self) -> bool {
+        self.resize_drag.take().is_some()
     }
 
     pub fn select_older_commit(&mut self, repository: &Repository) {
@@ -633,6 +720,25 @@ impl<'a> DetailView<'a> {
     }
 
     pub fn handle_click(&mut self, col: u16, row: u16) {
+        self.resize_drag = None;
+        if let (Some(view_area), Some(detail_area)) = (self.view_area, self.detail_area) {
+            if row == detail_area.y
+                && col >= view_area.x
+                && col < view_area.x.saturating_add(view_area.width)
+            {
+                self.resize_drag = Some(ResizeDivider::TreeDetails);
+                return;
+            }
+            let divider_x = detail_area.x
+                + (detail_area.width as u32 * self.content_width_percent as u32 / 100) as u16;
+            if row >= detail_area.y
+                && row < detail_area.y.saturating_add(detail_area.height)
+                && col.abs_diff(divider_x) <= 1
+            {
+                self.resize_drag = Some(ResizeDivider::DetailsDiff);
+                return;
+            }
+        }
         let row = row as usize;
         let Some(detail_area) = self.detail_area else {
             return;
@@ -645,7 +751,8 @@ impl<'a> DetailView<'a> {
         }
 
         // The right side displays the selected file's diff.
-        let action_bar_x = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
+        let action_bar_x = detail_area.x
+            + (detail_area.width as u32 * self.content_width_percent as u32 / 100) as u16;
         if col >= action_bar_x {
             return;
         }
@@ -693,7 +800,8 @@ impl<'a> DetailView<'a> {
         }
 
         // The right side is a read-only diff preview.
-        let action_bar_x = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
+        let action_bar_x = detail_area.x
+            + (detail_area.width as u32 * self.content_width_percent as u32 / 100) as u16;
         if col >= action_bar_x {
             self.commit_detail_state.hovered_action = None;
             freeze_selection(&mut self.commit_detail_state);
@@ -921,6 +1029,7 @@ impl<'a> DetailView<'a> {
             self.head_branch_name.clone(),
             self.is_head_commit(),
         )
+        .with_content_width_percent(self.content_width_percent)
         .changes_start_in(area)
     }
 }

@@ -3790,7 +3790,7 @@ impl App<'_> {
                         .diff_footer_hint()
                         .unwrap_or_else(|| format!("⌘ {}", g(UserEvent::FullCopy, "copy-path"))),
                     View::Detail(_) => format!(
-                        "⌘ ⇆:prev/next▕▏{}▕▏{}▕▏{}▕▏{}",
+                        "⌘ ⇆:prev/next▕▏Ctrl+↑↓:resize▕▏Ctrl+←→:diff-width▕▏{}▕▏{}▕▏{}▕▏{}",
                         g(UserEvent::FileHistory, "history"),
                         g(UserEvent::FullCopy, "msg"),
                         g(UserEvent::ShortCopy, "hash"),
@@ -7049,6 +7049,10 @@ impl<'a> App<'a> {
         }
 
         let needs_draw = match mouse.kind {
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.view.handle_mouse_drag(mouse.column, mouse.row)
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.view.handle_mouse_release(),
             MouseEventKind::ScrollUp => {
                 if self.dir_input.active {
                     self.dir_input.scroll_by(-3);

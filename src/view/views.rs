@@ -539,6 +539,20 @@ impl<'a> View<'a> {
         }
     }
 
+    pub fn handle_mouse_drag(&mut self, col: u16, row: u16) -> bool {
+        match self {
+            View::Detail(view) => view.handle_mouse_drag(col, row),
+            _ => false,
+        }
+    }
+
+    pub fn handle_mouse_release(&mut self) -> bool {
+        match self {
+            View::Detail(view) => view.handle_mouse_release(),
+            _ => false,
+        }
+    }
+
     /// Ctrl+click variant: only meaningful for the List view (drives the
     /// 2-commit compare flow). Other views fall back to a plain click so the
     /// modifier is silently ignored where it has no semantic.

@@ -121,6 +121,7 @@ pub struct CommitDetail<'a> {
     /// always sees the originating context.
     pr_origin: Option<u64>,
     preview_lines: &'a [DiffLine],
+    content_width_percent: u16,
 }
 
 impl<'a> CommitDetail<'a> {
@@ -142,6 +143,7 @@ impl<'a> CommitDetail<'a> {
             graph_color: None,
             pr_origin: None,
             preview_lines: &[],
+            content_width_percent: 60,
         }
     }
 
@@ -160,6 +162,11 @@ impl<'a> CommitDetail<'a> {
 
     pub fn with_preview_lines(mut self, lines: &'a [DiffLine]) -> Self {
         self.preview_lines = lines;
+        self
+    }
+
+    pub fn with_content_width_percent(mut self, percent: u16) -> Self {
+        self.content_width_percent = percent.clamp(20, 80);
         self
     }
 }
@@ -220,9 +227,11 @@ impl StatefulWidget for CommitDetail<'_> {
     type State = CommitDetailState;
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        let [content_area, action_bar_area] =
-            Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)])
-                .areas(area);
+        let [content_area, action_bar_area] = Layout::horizontal([
+            Constraint::Percentage(self.content_width_percent),
+            Constraint::Percentage(100 - self.content_width_percent),
+        ])
+        .areas(area);
 
         // Left panel: top border forms the horizontal separator
         let content_block = Block::default()
@@ -332,9 +341,13 @@ use crate::text_fit::{wrap_line, VALUE_PADDING};
 
 /// Width of the value column when the panel is drawn in `area`. The detail
 /// view needs it to find the rows of the file list for the mouse.
-pub fn value_column_width(area: Rect) -> u16 {
-    let [content_area, _] =
-        Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(area);
+pub fn value_column_width(area: Rect, content_width_percent: u16) -> u16 {
+    let percent = content_width_percent.clamp(20, 80);
+    let [content_area, _] = Layout::horizontal([
+        Constraint::Percentage(percent),
+        Constraint::Percentage(100 - percent),
+    ])
+    .areas(area);
     content_area.width.saturating_sub(LABEL_WIDTH)
 }
 
@@ -342,7 +355,7 @@ impl CommitDetail<'_> {
     /// The row of the value column where the list of changed files starts,
     /// for a panel drawn in `area` (the mouse maps a click to a file with it).
     pub fn changes_start_in(&self, area: Rect) -> usize {
-        self.contents(value_column_width(area)).2
+        self.contents(value_column_width(area, self.content_width_percent)).2
     }
 
     fn render_labels_paragraph(&self, lines: Vec<Line>, area: Rect, buf: &mut Buffer) {
