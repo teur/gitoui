@@ -23,9 +23,14 @@ pub struct UncommittedView<'a> {
     pub untracked: Vec<UncommittedFile>,
     state: UncommittedState,
     detail_area: Option<Rect>,
+    view_area: Option<Rect>,
+    detail_height_override: Option<u16>,
     repo_path: PathBuf,
     preview_key: Option<(String, UncommittedSection)>,
     preview_lines: Vec<crate::git::diff::DiffLine>,
+    preview_width_percent: u16,
+    resize_preview: bool,
+    resize_detail: bool,
 }
 
 impl<'a> UncommittedView<'a> {
@@ -59,15 +64,44 @@ impl<'a> UncommittedView<'a> {
             untracked,
             state,
             detail_area: None,
+            view_area: None,
+            detail_height_override: None,
             repo_path,
             preview_key: None,
             preview_lines: Vec::new(),
+            preview_width_percent: 60,
+            resize_preview: false,
+            resize_detail: false,
         }
     }
 
-    pub fn handle_event(&mut self, event_with_count: UserEventWithCount, _key_event: KeyEvent) {
+    pub fn handle_event(&mut self, event_with_count: UserEventWithCount, key_event: KeyEvent) {
         let event = event_with_count.event;
         let count = event_with_count.count;
+
+        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+        if key_event.modifiers.contains(KeyModifiers::CONTROL) {
+            match key_event.code {
+                KeyCode::Char('j') | KeyCode::Char('J') if self.commit_list_state.is_some() => {
+                    self.adjust_detail_height(-2);
+                    return;
+                }
+                KeyCode::Char('k') | KeyCode::Char('K') if self.commit_list_state.is_some() => {
+                    self.adjust_detail_height(2);
+                    return;
+                }
+                KeyCode::Left | KeyCode::Char('h') | KeyCode::Backspace => {
+                    self.preview_width_percent =
+                        self.preview_width_percent.saturating_sub(5).max(20);
+                    return;
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    self.preview_width_percent = (self.preview_width_percent + 5).min(80);
+                    return;
+                }
+                _ => {}
+            }
+        }
 
         match event {
             UserEvent::NavigateDown => {
@@ -258,7 +292,15 @@ impl<'a> UncommittedView<'a> {
             self.preview_key = key;
         }
         let detail_height = if self.commit_list_state.is_some() {
-            crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5)
+            let default = crate::view::adaptive_detail_height(
+                area.height,
+                self.ctx.ui_config.detail.height,
+                5,
+            );
+            self.detail_height_override.unwrap_or(default).clamp(
+                5.min(area.height),
+                area.height.saturating_sub(5).max(5.min(area.height)),
+            )
         } else {
             area.height
         };
@@ -280,17 +322,23 @@ impl<'a> UncommittedView<'a> {
             self.ctx.clone(),
             selected.map(|f| f.path.as_str()).unwrap_or(""),
             &self.preview_lines,
+            self.preview_width_percent,
         );
         f.render_stateful_widget(widget, detail_area, &mut self.state);
         self.detail_area = Some(detail_area);
+        self.view_area = Some(area);
     }
 
     pub fn update_layout(&mut self, area: Rect) {
         if let Some(ref mut list_state) = self.commit_list_state {
-            let detail_height = crate::view::adaptive_detail_height(
+            let default = crate::view::adaptive_detail_height(
                 area.height,
                 self.ctx.ui_config.detail.height,
                 5,
+            );
+            let detail_height = self.detail_height_override.unwrap_or(default).clamp(
+                5.min(area.height),
+                area.height.saturating_sub(5).max(5.min(area.height)),
             );
             let [list_area, _] = ratatui::layout::Layout::vertical([
                 ratatui::layout::Constraint::Min(0),
@@ -303,13 +351,29 @@ impl<'a> UncommittedView<'a> {
 
     pub fn handle_click(&mut self, col: u16, row: u16) {
         if let Some(detail_area) = self.detail_area {
-            if col >= detail_area.x + (detail_area.width as f32 * 0.6) as u16
+            if self.commit_list_state.is_some() && row == detail_area.y {
+                self.resize_detail = true;
+                return;
+            }
+            let divider_x = detail_area.x
+                + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16;
+            if row >= detail_area.y
+                && row < detail_area.y.saturating_add(detail_area.height)
+                && col.abs_diff(divider_x) <= 1
+            {
+                self.resize_preview = true;
+                return;
+            }
+            if col
+                >= detail_area.x
+                    + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16
                 && row >= detail_area.y
             {
                 return;
             }
 
-            let files_area_x_end = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
+            let files_area_x_end = detail_area.x
+                + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16;
             let mut clicked_on_file = false;
             if col >= detail_area.x && col < files_area_x_end && row >= detail_area.y {
                 // Widget layout: separator(0) + title(1) + underline(2) + spacer(3) + [banner?] + content
@@ -398,6 +462,46 @@ impl<'a> UncommittedView<'a> {
         }
     }
 
+    pub fn handle_mouse_drag(&mut self, col: u16, _row: u16) -> bool {
+        if self.resize_detail {
+            if let Some(area) = self.view_area {
+                let desired = area.y.saturating_add(area.height).saturating_sub(_row);
+                let min = 5.min(area.height);
+                let max = area.height.saturating_sub(5).max(min);
+                self.detail_height_override = Some(desired.clamp(min, max));
+            }
+            return true;
+        }
+        if !self.resize_preview {
+            return false;
+        }
+        if let Some(area) = self.detail_area {
+            if area.width > 0 {
+                let relative = col.saturating_sub(area.x) as u32;
+                self.preview_width_percent =
+                    ((relative * 100 / area.width as u32) as u16).clamp(20, 80);
+            }
+        }
+        true
+    }
+
+    pub fn handle_mouse_release(&mut self) -> bool {
+        let was_resizing = self.resize_preview || self.resize_detail;
+        self.resize_preview = false;
+        self.resize_detail = false;
+        was_resizing
+    }
+
+    fn adjust_detail_height(&mut self, delta: i16) {
+        let Some(area) = self.view_area else { return };
+        let default =
+            crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5);
+        let current = self.detail_height_override.unwrap_or(default) as i32;
+        let min = 5.min(area.height) as i32;
+        let max = area.height.saturating_sub(5).max(5.min(area.height)) as i32;
+        self.detail_height_override = Some((current + delta as i32).clamp(min, max) as u16);
+    }
+
     pub fn handle_mouse_move(&mut self, col: u16, row: u16) {
         // Block hover on commit list when in uncommitted detail view
         // Only process hover inside the detail area
@@ -412,7 +516,9 @@ impl<'a> UncommittedView<'a> {
 
         if let Some(detail_area) = self.detail_area {
             // Action bar hover (right side)
-            if col >= detail_area.x + (detail_area.width as f32 * 0.6) as u16
+            if col
+                >= detail_area.x
+                    + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16
                 && row >= detail_area.y
             {
                 self.state.hovered_action = None;
@@ -420,7 +526,8 @@ impl<'a> UncommittedView<'a> {
             }
 
             // Files area hover (left side)
-            let files_area_x_end = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
+            let files_area_x_end = detail_area.x
+                + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16;
             if col >= detail_area.x && col < files_area_x_end && row >= detail_area.y {
                 // Widget layout: separator(0) + title(1) + underline(2) + spacer(3) + [banner?] + content
                 let banner_offset = crate::widget::uncommitted::banner_rows(

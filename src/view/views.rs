@@ -542,6 +542,7 @@ impl<'a> View<'a> {
     pub fn handle_mouse_drag(&mut self, col: u16, row: u16) -> bool {
         match self {
             View::Detail(view) => view.handle_mouse_drag(col, row),
+            View::Uncommitted(view) => view.handle_mouse_drag(col, row),
             _ => false,
         }
     }
@@ -549,6 +550,7 @@ impl<'a> View<'a> {
     pub fn handle_mouse_release(&mut self) -> bool {
         match self {
             View::Detail(view) => view.handle_mouse_release(),
+            View::Uncommitted(view) => view.handle_mouse_release(),
             _ => false,
         }
     }

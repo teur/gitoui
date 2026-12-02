@@ -280,6 +280,7 @@ pub struct UncommittedWidget<'a> {
     ctx: Rc<AppContext>,
     preview_path: &'a str,
     preview_lines: &'a [crate::git::diff::DiffLine],
+    files_width_percent: u16,
 }
 
 impl<'a> UncommittedWidget<'a> {
@@ -290,6 +291,7 @@ impl<'a> UncommittedWidget<'a> {
         ctx: Rc<AppContext>,
         preview_path: &'a str,
         preview_lines: &'a [crate::git::diff::DiffLine],
+        files_width_percent: u16,
     ) -> Self {
         Self {
             unstaged,
@@ -298,6 +300,7 @@ impl<'a> UncommittedWidget<'a> {
             ctx,
             preview_path,
             preview_lines,
+            files_width_percent: files_width_percent.clamp(20, 80),
         }
     }
 }
@@ -327,9 +330,11 @@ impl<'a> StatefulWidget for UncommittedWidget<'a> {
     type State = UncommittedState;
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        let [files_area, action_bar_area] =
-            Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)])
-                .areas(area);
+        let [files_area, action_bar_area] = Layout::horizontal([
+            Constraint::Percentage(self.files_width_percent),
+            Constraint::Percentage(100 - self.files_width_percent),
+        ])
+        .areas(area);
 
         self.render_files(files_area, buf, state);
         self.render_diff_preview(action_bar_area, buf);
