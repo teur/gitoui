@@ -675,6 +675,10 @@ impl<'a> DetailView<'a> {
         self.update_selected_commit(repository, |state| state.select_parent());
     }
 
+    pub fn select_commit_at(&mut self, index: usize, repository: &Repository) {
+        self.update_selected_commit(repository, |state| state.select(index));
+    }
+
     fn update_selected_commit<F>(&mut self, repository: &Repository, update_commit_list_state: F)
     where
         F: FnOnce(&mut CommitListState<'a>),
@@ -746,7 +750,30 @@ impl<'a> DetailView<'a> {
         let detail_y = detail_area.y as usize;
 
         if row < detail_y {
-            // Click in commit list pane, ignore
+            if let Some(view_area) = self.view_area {
+                let list_start = if detail_y.saturating_sub(view_area.y as usize) >= 3 {
+                    view_area.y as usize + 2
+                } else {
+                    view_area.y as usize
+                };
+                if row >= list_start {
+                    let visible_row = row - list_start;
+                    let (_, offset, height) = self.as_list_state().current_list_status();
+                    let index = offset + visible_row;
+                    if visible_row < height && index < self.as_list_state().total() {
+                        let is_uncommitted = {
+                            let list_state = self.as_mut_list_state();
+                            list_state.select(index);
+                            list_state.is_uncommitted_selected()
+                        };
+                        if is_uncommitted {
+                            self.tx.send(AppEvent::OpenUncommitted);
+                        } else {
+                            self.tx.send(AppEvent::SelectCommitAt { index });
+                        }
+                    }
+                }
+            }
             return;
         }
 

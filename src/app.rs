@@ -1559,6 +1559,11 @@ impl App<'_> {
                     AppEvent::SelectNewerCommit => {
                         self.select_newer_commit();
                     }
+                    AppEvent::SelectCommitAt { index } => {
+                        if let View::Detail(ref mut view) = self.view {
+                            view.select_commit_at(index, self.repository);
+                        }
+                    }
                     AppEvent::SelectParentCommit => {
                         self.select_parent_commit();
                     }

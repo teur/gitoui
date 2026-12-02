@@ -101,6 +101,8 @@ pub enum AppEvent {
     CloseDiffToDetail,
     SelectNewerCommit,
     SelectOlderCommit,
+    /// Select a commit row by its absolute position while Commit Details is open.
+    SelectCommitAt { index: usize },
     SelectParentCommit,
     CopyToClipboard {
         name: String,
