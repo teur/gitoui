@@ -275,6 +275,7 @@ impl<'a> UncommittedView<'a> {
             .selected_file(&self.unstaged, &self.staged, &self.untracked);
         let key = selected.map(|file| (file.path.clone(), self.state.section));
         if key != self.preview_key {
+            self.state.preview_offset = 0;
             self.preview_lines.clear();
             if let Some((path, section)) = &key {
                 let entry = if *section == UncommittedSection::Untracked {
@@ -495,6 +496,49 @@ impl<'a> UncommittedView<'a> {
         self.resize_preview = false;
         self.resize_detail = false;
         was_resizing
+    }
+
+    pub fn handle_mouse_scroll(&mut self, col: u16, row: u16, down: bool, count: usize) -> bool {
+        let Some(view_area) = self.view_area else {
+            return false;
+        };
+        if row < view_area.y || row >= view_area.y.saturating_add(view_area.height) {
+            return false;
+        }
+        let Some(detail_area) = self.detail_area else {
+            return false;
+        };
+
+        if self.commit_list_state.is_some() && row < detail_area.y {
+            if let Some(list_state) = self.commit_list_state.as_mut() {
+                for _ in 0..count {
+                    if down {
+                        list_state.scroll_down();
+                    } else {
+                        list_state.scroll_up();
+                    }
+                }
+            }
+        } else {
+            let diff_x = detail_area.x
+                + (detail_area.width as u32 * self.preview_width_percent as u32 / 100) as u16;
+            if col >= diff_x {
+                if down {
+                    self.state.preview_offset = self.state.preview_offset.saturating_add(count);
+                } else {
+                    self.state.preview_offset = self.state.preview_offset.saturating_sub(count);
+                }
+            } else {
+                for _ in 0..count {
+                    if down {
+                        self.state.scroll_down();
+                    } else {
+                        self.state.scroll_up();
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn adjust_detail_height(&mut self, delta: i16) {

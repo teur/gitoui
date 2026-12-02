@@ -558,6 +558,7 @@ impl<'a> View<'a> {
     pub fn handle_mouse_scroll(&mut self, col: u16, row: u16, down: bool, count: usize) -> bool {
         match self {
             View::Detail(view) => view.handle_mouse_scroll(col, row, down, count),
+            View::Uncommitted(view) => view.handle_mouse_scroll(col, row, down, count),
             _ => false,
         }
     }

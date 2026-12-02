@@ -49,6 +49,7 @@ pub struct UncommittedState {
     pub offset: usize,
     pub height: usize,
     pub hovered_action: Option<usize>,
+    pub preview_offset: usize,
 }
 
 #[allow(dead_code)]
@@ -337,7 +338,7 @@ impl<'a> StatefulWidget for UncommittedWidget<'a> {
         .areas(area);
 
         self.render_files(files_area, buf, state);
-        self.render_diff_preview(action_bar_area, buf);
+        self.render_diff_preview(action_bar_area, buf, state);
     }
 }
 
@@ -602,7 +603,7 @@ impl<'a> UncommittedWidget<'a> {
         Line::from("─".repeat(width).fg(self.ctx.color_theme.divider_fg))
     }
 
-    fn render_diff_preview(&self, area: Rect, buf: &mut Buffer) {
+    fn render_diff_preview(&self, area: Rect, buf: &mut Buffer, state: &mut UncommittedState) {
         let action_block = Block::default()
             .borders(Borders::TOP | Borders::LEFT)
             .style(Style::default().fg(self.ctx.color_theme.divider_fg));
@@ -664,11 +665,7 @@ impl<'a> UncommittedWidget<'a> {
                 self.preview_path.to_string(),
                 Style::default().add_modifier(Modifier::BOLD),
             )));
-            for diff_line in self
-                .preview_lines
-                .iter()
-                .take(inner.height.saturating_sub(1) as usize)
-            {
+            for diff_line in self.preview_lines.iter() {
                 let (prefix, color) = match &diff_line.line_type {
                     crate::git::diff::DiffLineType::Addition => {
                         ("+", self.ctx.color_theme.detail_file_change_add_fg)
@@ -693,9 +690,12 @@ impl<'a> UncommittedWidget<'a> {
                 )));
             }
         }
+        state.preview_offset = state
+            .preview_offset
+            .min(lines.len().saturating_sub(inner.height as usize));
         Paragraph::new(lines)
             .style(Style::default().fg(self.ctx.color_theme.fg))
-            .scroll((0, 0))
+            .scroll((state.preview_offset.min(u16::MAX as usize) as u16, 0))
             .render(inner, buf);
     }
 }
