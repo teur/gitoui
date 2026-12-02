@@ -663,6 +663,48 @@ impl<'a> DetailView<'a> {
         self.resize_drag.take().is_some()
     }
 
+    pub fn handle_mouse_scroll(&mut self, col: u16, row: u16, down: bool, count: usize) -> bool {
+        let Some(view_area) = self.view_area else { return false };
+        if row < view_area.y || row >= view_area.y.saturating_add(view_area.height) {
+            return false;
+        }
+
+        let Some(detail_area) = self.detail_area else { return false };
+        if row < detail_area.y {
+            let list_state = self.as_mut_list_state();
+            for _ in 0..count {
+                if down {
+                    list_state.scroll_down();
+                } else {
+                    list_state.scroll_up();
+                }
+            }
+        } else {
+            let diff_x = detail_area.x
+                + (detail_area.width as u32 * self.content_width_percent as u32 / 100) as u16;
+            if col >= diff_x {
+                if down {
+                    self.commit_detail_state.preview_offset =
+                        self.commit_detail_state.preview_offset.saturating_add(count);
+                } else {
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_sub(count);
+                }
+            } else {
+                for _ in 0..count {
+                    if down {
+                        self.commit_detail_state.scroll_down();
+                    } else {
+                        self.commit_detail_state.scroll_up();
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub fn select_older_commit(&mut self, repository: &Repository) {
         self.update_selected_commit(repository, |state| state.select_next());
     }
