@@ -95,6 +95,9 @@ impl Clone for AppContext {
             current_branch_remote_state: self.current_branch_remote_state,
             repo_path: self.repo_path.clone(),
             graph_huge_repo_warning: self.graph_huge_repo_warning,
+            uncommitted_layout: self.uncommitted_layout.clone(),
+            commit_detail_width_percent: self.commit_detail_width_percent.clone(),
+            commit_detail_height: self.commit_detail_height.clone(),
             bg_full_load_in_progress: std::sync::atomic::AtomicBool::new(
                 self.bg_full_load_in_progress
                     .load(std::sync::atomic::Ordering::Acquire),
@@ -116,6 +119,12 @@ impl std::fmt::Debug for AppContext {
             .field("git_user_email", &self.git_user_email)
             .field("github_auth_state", &self.github_auth_state)
             .field("branch_color_map", &self.branch_color_map)
+            .field("uncommitted_layout", &self.uncommitted_layout.get())
+            .field(
+                "commit_detail_width_percent",
+                &self.commit_detail_width_percent.get(),
+            )
+            .field("commit_detail_height", &self.commit_detail_height.get())
             .finish()
     }
 }
@@ -157,6 +166,13 @@ pub struct AppContext {
     /// blocked - the user can opt in and accept the freezes /
     /// missing rows that come with it.
     pub graph_huge_repo_warning: bool,
+    /// In-memory split sizes for the uncommitted details view: file-list
+    /// width percent and optional details-panel height.
+    pub uncommitted_layout: std::rc::Rc<std::cell::Cell<(u16, Option<u16>)>>,
+    /// In-memory content/diff split percent for commit details.
+    pub commit_detail_width_percent: std::rc::Rc<std::cell::Cell<u16>>,
+    /// In-memory details-panel height for commit details.
+    pub commit_detail_height: std::rc::Rc<std::cell::Cell<Option<u16>>>,
     /// True between app launch and the moment the background
     /// streaming thread finishes shipping batches. Drives the
     /// header logo animation. AtomicBool (not plain bool) because
@@ -191,6 +207,9 @@ impl Default for AppContext {
             current_branch_remote_state: None,
             repo_path: std::path::PathBuf::new(),
             graph_huge_repo_warning: false,
+            uncommitted_layout: std::rc::Rc::new(std::cell::Cell::new((60, None))),
+            commit_detail_width_percent: std::rc::Rc::new(std::cell::Cell::new(60)),
+            commit_detail_height: std::rc::Rc::new(std::cell::Cell::new(None)),
             bg_full_load_in_progress: std::sync::atomic::AtomicBool::new(false),
         }
     }

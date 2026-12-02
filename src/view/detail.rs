@@ -146,6 +146,8 @@ impl<'a> DetailView<'a> {
         ctx: Rc<AppContext>,
         tx: Sender,
     ) -> DetailView<'a> {
+        let content_width_percent = ctx.commit_detail_width_percent.get().clamp(20, 80);
+        let detail_height_override = ctx.commit_detail_height.get();
         DetailView {
             commit_list_state: Some(commit_list_state),
             commit_detail_state: CommitDetailState::default(),
@@ -160,8 +162,8 @@ impl<'a> DetailView<'a> {
             list_height: 0,
             detail_area: None,
             view_area: None,
-            detail_height_override: None,
-            content_width_percent: 60,
+            detail_height_override,
+            content_width_percent,
             resize_drag: None,
             preview_key: None,
             preview_lines: Vec::new(),
@@ -208,19 +210,23 @@ impl<'a> DetailView<'a> {
                 KeyCode::Left => {
                     self.content_width_percent =
                         self.content_width_percent.saturating_sub(5).max(20);
+                    self.save_content_width();
                     return;
                 }
                 KeyCode::Right => {
                     self.content_width_percent = (self.content_width_percent + 5).min(80);
+                    self.save_content_width();
                     return;
                 }
                 KeyCode::Char('h') | KeyCode::Backspace => {
                     self.content_width_percent =
                         self.content_width_percent.saturating_sub(5).max(20);
+                    self.save_content_width();
                     return;
                 }
                 KeyCode::Char('l') => {
                     self.content_width_percent = (self.content_width_percent + 5).min(80);
+                    self.save_content_width();
                     return;
                 }
                 KeyCode::Char('j') | KeyCode::Enter => {
@@ -650,6 +656,19 @@ impl<'a> DetailView<'a> {
         let min = 5.min(area.height) as i32;
         let max = area.height.saturating_sub(5).max(5.min(area.height)) as i32;
         self.detail_height_override = Some((current + delta as i32).clamp(min, max) as u16);
+        self.save_detail_height();
+    }
+
+    fn save_content_width(&self) {
+        self.ctx
+            .commit_detail_width_percent
+            .set(self.content_width_percent);
+    }
+
+    fn save_detail_height(&self) {
+        self.ctx
+            .commit_detail_height
+            .set(self.detail_height_override);
     }
 
     pub fn handle_mouse_drag(&mut self, col: u16, row: u16) -> bool {
@@ -663,6 +682,7 @@ impl<'a> DetailView<'a> {
                     let min = 5.min(area.height);
                     let max = area.height.saturating_sub(5).max(min);
                     self.detail_height_override = Some(desired.clamp(min, max));
+                    self.save_detail_height();
                 }
             }
             ResizeDivider::DetailsDiff => {
@@ -671,6 +691,7 @@ impl<'a> DetailView<'a> {
                         let relative = col.saturating_sub(area.x) as u32;
                         self.content_width_percent =
                             ((relative * 100 / area.width as u32) as u16).clamp(20, 80);
+                        self.save_content_width();
                     }
                 }
             }

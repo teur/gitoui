@@ -43,6 +43,7 @@ impl<'a> UncommittedView<'a> {
         tx: Sender,
         repo_path: PathBuf,
     ) -> Self {
+        let (preview_width_percent, detail_height_override) = ctx.uncommitted_layout.get();
         let mut state = UncommittedState::default();
         // Select the first available file by default (Staged -> Unstaged -> Untracked)
         if !staged.is_empty() {
@@ -65,11 +66,11 @@ impl<'a> UncommittedView<'a> {
             state,
             detail_area: None,
             view_area: None,
-            detail_height_override: None,
+            detail_height_override,
             repo_path,
             preview_key: None,
             preview_lines: Vec::new(),
-            preview_width_percent: 60,
+            preview_width_percent: preview_width_percent.clamp(20, 80),
             resize_preview: false,
             resize_detail: false,
         }
@@ -93,10 +94,12 @@ impl<'a> UncommittedView<'a> {
                 KeyCode::Left | KeyCode::Char('h') | KeyCode::Backspace => {
                     self.preview_width_percent =
                         self.preview_width_percent.saturating_sub(5).max(20);
+                    self.save_layout();
                     return;
                 }
                 KeyCode::Right | KeyCode::Char('l') => {
                     self.preview_width_percent = (self.preview_width_percent + 5).min(80);
+                    self.save_layout();
                     return;
                 }
                 _ => {}
@@ -469,6 +472,7 @@ impl<'a> UncommittedView<'a> {
                 let min = 5.min(area.height);
                 let max = area.height.saturating_sub(5).max(min);
                 self.detail_height_override = Some(desired.clamp(min, max));
+                self.save_layout();
             }
             return true;
         }
@@ -480,6 +484,7 @@ impl<'a> UncommittedView<'a> {
                 let relative = col.saturating_sub(area.x) as u32;
                 self.preview_width_percent =
                     ((relative * 100 / area.width as u32) as u16).clamp(20, 80);
+                self.save_layout();
             }
         }
         true
@@ -500,6 +505,13 @@ impl<'a> UncommittedView<'a> {
         let min = 5.min(area.height) as i32;
         let max = area.height.saturating_sub(5).max(5.min(area.height)) as i32;
         self.detail_height_override = Some((current + delta as i32).clamp(min, max) as u16);
+        self.save_layout();
+    }
+
+    fn save_layout(&self) {
+        self.ctx
+            .uncommitted_layout
+            .set((self.preview_width_percent, self.detail_height_override));
     }
 
     pub fn handle_mouse_move(&mut self, col: u16, row: u16) {
