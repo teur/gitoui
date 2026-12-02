@@ -10,7 +10,10 @@ use ratatui::{
 
 use crate::{
     app::AppContext,
-    git::{Commit, FileChange, Ref},
+    git::{
+        diff::{DiffLine, DiffLineType},
+        Commit, FileChange, Ref,
+    },
 };
 
 #[derive(Debug, Default)]
@@ -20,6 +23,7 @@ pub struct CommitDetailState {
     pub selected_file: usize,
     pub hovered_action: Option<usize>,
     pub hover_file: Option<usize>,
+    pub preview_offset: usize,
     last_selected_file: usize,
     avatar_row: Option<u16>,
     pending_avatar_delete_row: Option<u16>,
@@ -34,6 +38,10 @@ impl CommitDetailState {
 impl CommitDetailState {
     pub fn offset(&self) -> usize {
         self.offset
+    }
+
+    pub fn preview_page_size(&self) -> usize {
+        self.height.max(1)
     }
 
     pub fn scroll_down(&mut self) {
@@ -112,6 +120,7 @@ pub struct CommitDetail<'a> {
     /// surfaces as `· PR #n` next to the panel title so the user
     /// always sees the originating context.
     pr_origin: Option<u64>,
+    preview_lines: &'a [DiffLine],
 }
 
 impl<'a> CommitDetail<'a> {
@@ -132,6 +141,7 @@ impl<'a> CommitDetail<'a> {
             is_head_commit,
             graph_color: None,
             pr_origin: None,
+            preview_lines: &[],
         }
     }
 
@@ -145,6 +155,11 @@ impl<'a> CommitDetail<'a> {
     /// `Commit Details · PR #N` instead of just `Commit Details`.
     pub fn with_pr_origin(mut self, pr_number: Option<u64>) -> Self {
         self.pr_origin = pr_number;
+        self
+    }
+
+    pub fn with_preview_lines(mut self, lines: &'a [DiffLine]) -> Self {
+        self.preview_lines = lines;
         self
     }
 }
@@ -307,7 +322,7 @@ impl StatefulWidget for CommitDetail<'_> {
             // Avatar scrolled out of view, schedule row-scoped deletion
             state.pending_avatar_delete_row = state.avatar_row.take();
         }
-        self.render_action_bar(action_bar_area, buf, state);
+        self.render_diff_preview(action_bar_area, buf, state);
     }
 }
 
@@ -374,7 +389,7 @@ impl CommitDetail<'_> {
         false
     }
 
-    fn render_action_bar(&self, area: Rect, buf: &mut Buffer, state: &CommitDetailState) {
+    fn render_diff_preview(&self, area: Rect, buf: &mut Buffer, state: &mut CommitDetailState) {
         // Action bar with top+left borders forming a corner with the content border
         let action_block = Block::default()
             .borders(Borders::TOP | Borders::LEFT)
@@ -382,7 +397,7 @@ impl CommitDetail<'_> {
         let inner = action_block.inner(area);
         action_block.render(area, buf);
 
-        // Inner: title + underline + spacer + actions
+        // Inner: title + underline + spacer + diff content
         let [action_title_area, action_underline_area, _action_spacer_area, action_actions_area] =
             Layout::vertical([
                 Constraint::Length(1),
@@ -393,7 +408,17 @@ impl CommitDetail<'_> {
             .areas(inner);
 
         // Render centered title
-        let title_text = "Git Actions";
+        let selected_file = state.hover_file.unwrap_or(state.selected_file);
+        let title_text = self
+            .changes
+            .get(selected_file)
+            .map(|change| match change {
+                FileChange::Add { path, .. }
+                | FileChange::Modify { path, .. }
+                | FileChange::Delete { path, .. } => path.as_str(),
+                FileChange::Move { to, .. } => to.as_str(),
+            })
+            .unwrap_or("Diff Preview");
         let title_len = title_text.chars().count() as u16;
         let title_pad = action_title_area.width.saturating_sub(title_len);
         let title_left = title_pad / 2;
@@ -423,68 +448,35 @@ impl CommitDetail<'_> {
         ]);
         Paragraph::new(underline_line).render(action_underline_area, buf);
 
-        // Action content padding matching left column
-        let action_pad = Block::default().padding(Padding::new(2, 1, 0, 0));
-        let action_inner = action_pad.inner(action_actions_area);
-        action_pad.render(action_actions_area, buf);
-
-        let actions = if self.is_stash() {
-            STASH_ACTIONS
-        } else {
-            commit_actions(self.is_head_commit)
-        };
-        let rebasing = !self.ctx.repo_path.as_os_str().is_empty()
-            && crate::git::rebase::rebase_in_progress(&self.ctx.repo_path);
-
-        let mut lines = Vec::new();
-        for (i, (label, event)) in actions.iter().enumerate() {
-            let is_hovered = state.hovered_action == Some(i);
-            // While a rebase is in progress, the "Rebase current on" slot
-            // re-labels to "Resume rebase" (yellow) and dispatches into the
-            // resume view. The bound key still drives both, the action
-            // just means something different in this state.
-            let (effective_label, label_color) = if rebasing && *label == "Rebase current on" {
-                ("Resume rebase", Some(self.ctx.color_theme.status_warn_fg))
-            } else {
-                (*label, None)
-            };
-            let mut style = if is_hovered {
-                Style::default().add_modifier(Modifier::REVERSED)
-            } else {
-                Style::default()
-            };
-            if let Some(c) = label_color {
-                style = style.fg(c).add_modifier(Modifier::BOLD);
-            }
-            let key_style = style.add_modifier(Modifier::BOLD);
-            // Most actions resolve through the global keymap. Revert is
-            // an exception, `v` is bound globally to `clean_untracked`
-            // (uncommitted view) and re-scoped to `revert` in
-            // [scope.detail]; we fall through to the scoped lookup when
-            // the global one comes up empty so the panel still surfaces
-            // the actual bound key.
-            let mut key = self.ctx.keybind.primary_global_key(*event);
-            if key.is_empty() {
-                if let Some(scoped_name) = scoped_action_name(*event) {
-                    key = self
-                        .ctx
-                        .keybind
-                        .primary_scoped_key(&["detail"], scoped_name);
-                }
-            }
-            let mut spans = vec![Span::styled(effective_label.to_string(), style)];
-            if !key.is_empty() {
-                spans.push(Span::styled(format!(" ({})", key), key_style));
-            }
-            // One row per action: a label too long for the panel ends with `…`.
-            lines.push(Line::from(crate::text_fit::ellipsize_spans(
-                spans,
-                action_inner.width as usize,
-            )));
-        }
-
-        let paragraph = Paragraph::new(lines).style(Style::default().fg(self.ctx.color_theme.fg));
-        paragraph.render(action_inner, buf);
+        let content_pad = Block::default().padding(Padding::new(1, 1, 0, 0));
+        let content_inner = content_pad.inner(action_actions_area);
+        content_pad.render(action_actions_area, buf);
+        let lines: Vec<Line> = self
+            .preview_lines
+            .iter()
+            .map(|line| {
+                let (fg, prefix) = match &line.line_type {
+                    DiffLineType::Addition => {
+                        (self.ctx.color_theme.detail_file_change_add_fg, "+")
+                    }
+                    DiffLineType::Deletion => {
+                        (self.ctx.color_theme.detail_file_change_delete_fg, "-")
+                    }
+                    _ => (self.ctx.color_theme.fg, " "),
+                };
+                Line::from(Span::styled(
+                    format!("{}{}", prefix, line.content),
+                    Style::default().fg(fg),
+                ))
+            })
+            .collect();
+        state.preview_offset = state
+            .preview_offset
+            .min(lines.len().saturating_sub(content_inner.height as usize));
+        Paragraph::new(lines)
+            .style(Style::default().fg(self.ctx.color_theme.fg))
+            .scroll((state.preview_offset.min(u16::MAX as usize) as u16, 0))
+            .render(content_inner, buf);
     }
 
     fn is_stash(&self) -> bool {

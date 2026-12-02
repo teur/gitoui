@@ -121,6 +121,8 @@ pub struct DetailView<'a> {
     tx: Sender,
     list_height: usize,
     detail_area: Option<Rect>,
+    preview_key: Option<(String, usize)>,
+    preview_lines: Vec<crate::git::diff::DiffLine>,
 }
 
 impl<'a> DetailView<'a> {
@@ -147,6 +149,8 @@ impl<'a> DetailView<'a> {
             tx,
             list_height: 0,
             detail_area: None,
+            preview_key: None,
+            preview_lines: Vec::new(),
         }
     }
 
@@ -191,12 +195,14 @@ impl<'a> DetailView<'a> {
 
         match event {
             UserEvent::NavigateDown => {
+                self.commit_detail_state.hover_file = None;
                 for _ in 0..count {
                     self.commit_detail_state
                         .select_next_file(self.changes.len());
                 }
             }
             UserEvent::NavigateUp => {
+                self.commit_detail_state.hover_file = None;
                 for _ in 0..count {
                     self.commit_detail_state.select_prev_file();
                 }
@@ -219,38 +225,60 @@ impl<'a> DetailView<'a> {
             UserEvent::PageDown => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_page_down();
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_add(self.commit_detail_state.preview_page_size());
                 }
             }
             UserEvent::PageUp => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_page_up();
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_sub(self.commit_detail_state.preview_page_size());
                 }
             }
             UserEvent::HalfPageDown => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_half_page_down();
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_add(self.commit_detail_state.preview_page_size() / 2);
                 }
             }
             UserEvent::HalfPageUp => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_half_page_up();
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_sub(self.commit_detail_state.preview_page_size() / 2);
                 }
             }
             UserEvent::ScrollDown => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_down();
+                    self.commit_detail_state.preview_offset =
+                        self.commit_detail_state.preview_offset.saturating_add(1);
                 }
             }
             UserEvent::ScrollUp => {
                 for _ in 0..count {
                     self.commit_detail_state.scroll_up();
+                    self.commit_detail_state.preview_offset =
+                        self.commit_detail_state.preview_offset.saturating_sub(1);
                 }
             }
             UserEvent::GoToTop => {
                 self.commit_detail_state.select_first();
+                self.commit_detail_state.preview_offset = 0;
             }
             UserEvent::GoToBottom => {
                 self.commit_detail_state.select_last();
+                self.commit_detail_state.preview_offset = usize::MAX;
             }
             UserEvent::SelectDown => {
                 self.tx.send(AppEvent::SelectOlderCommit);
@@ -416,6 +444,7 @@ impl<'a> DetailView<'a> {
     }
 
     pub fn render(&mut self, f: &mut Frame, area: Rect) {
+        self.update_diff_preview();
         let [list_area, detail_area] = self.split_areas(area);
         self.detail_area = Some(detail_area);
 
@@ -438,9 +467,40 @@ impl<'a> DetailView<'a> {
             self.head_branch_name.clone(),
             self.is_head_commit(),
         )
+        .with_preview_lines(&self.preview_lines)
         .with_graph_color(graph_color)
         .with_pr_origin(self.pr_origin.as_ref().map(|o| o.number));
         f.render_stateful_widget(commit_detail, detail_area, &mut self.commit_detail_state);
+    }
+
+    fn update_diff_preview(&mut self) {
+        let selected = self
+            .commit_detail_state
+            .hover_file
+            .unwrap_or(self.commit_detail_state.selected_file);
+        let key = (self.commit.commit_hash.as_str().to_string(), selected);
+        if self.preview_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.preview_key = Some(key);
+        self.commit_detail_state.preview_offset = 0;
+        let path = self.changes.get(selected).map(|change| match change {
+            FileChange::Add { path, .. }
+            | FileChange::Modify { path, .. }
+            | FileChange::Delete { path, .. } => path.as_str(),
+            FileChange::Move { to, .. } => to.as_str(),
+        });
+        self.preview_lines = path
+            .and_then(|path| {
+                crate::git::diff::DiffEntry::load_for_file(
+                    &self.ctx.repo_path,
+                    self.commit.commit_hash.as_str(),
+                    path,
+                )
+                .ok()
+            })
+            .map(|entry| entry.hunks.into_iter().flat_map(|hunk| hunk.lines).collect())
+            .unwrap_or_default();
     }
 
     pub fn update_layout(&mut self, area: Rect) {
@@ -542,6 +602,10 @@ impl<'a> DetailView<'a> {
         self.refs = refs;
 
         self.commit_detail_state.select_first();
+        self.commit_detail_state.hover_file = None;
+        self.commit_detail_state.preview_offset = 0;
+        self.preview_key = None;
+        self.preview_lines.clear();
     }
 
     fn copy_commit_hash(&self) {
@@ -580,13 +644,9 @@ impl<'a> DetailView<'a> {
             return;
         }
 
-        // Check if click is in action bar area (right 40%)
+        // The right side displays the selected file's diff.
         let action_bar_x = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
         if col >= action_bar_x {
-            let action_bar_row = (row - detail_y).saturating_sub(4);
-            if let Some(action_idx) = self.action_index_at_row(action_bar_row) {
-                self.execute_action(action_idx);
-            }
             return;
         }
 
@@ -632,11 +692,10 @@ impl<'a> DetailView<'a> {
             return;
         }
 
-        // Check if hover is in action bar area (right 40%)
+        // The right side is a read-only diff preview.
         let action_bar_x = detail_area.x + (detail_area.width as f32 * 0.6) as u16;
         if col >= action_bar_x {
-            let action_bar_row = (row - detail_y).saturating_sub(4);
-            self.commit_detail_state.hovered_action = self.action_index_at_row(action_bar_row);
+            self.commit_detail_state.hovered_action = None;
             freeze_selection(&mut self.commit_detail_state);
             return;
         } else {
