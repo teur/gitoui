@@ -6412,6 +6412,7 @@ impl<'a> App<'a> {
                             list_state,
                             self.ctx.clone(),
                             self.ec.sender(),
+                            self.repository.path().to_path_buf(),
                         ),
                     ));
                 }
@@ -7061,7 +7062,10 @@ impl<'a> App<'a> {
             MouseEventKind::ScrollUp => {
                 if self.dir_input.active {
                     self.dir_input.scroll_by(-3);
-                } else if !self.view.handle_mouse_scroll(mouse.column, mouse.row, false, 3) {
+                } else if !self
+                    .view
+                    .handle_mouse_scroll(mouse.column, mouse.row, false, 3)
+                {
                     self.handle_view_event_clearing_detail_avatar(
                         crate::event::UserEventWithCount::new(crate::event::UserEvent::ScrollUp, 3),
                         ratatui::crossterm::event::KeyEvent::new(
@@ -7076,7 +7080,10 @@ impl<'a> App<'a> {
             MouseEventKind::ScrollDown => {
                 if self.dir_input.active {
                     self.dir_input.scroll_by(3);
-                } else if !self.view.handle_mouse_scroll(mouse.column, mouse.row, true, 3) {
+                } else if !self
+                    .view
+                    .handle_mouse_scroll(mouse.column, mouse.row, true, 3)
+                {
                     self.handle_view_event_clearing_detail_avatar(
                         crate::event::UserEventWithCount::new(
                             crate::event::UserEvent::ScrollDown,
@@ -7992,6 +7999,7 @@ impl<'a> App<'a> {
             commit_list_state,
             self.ctx.clone(),
             self.ec.sender(),
+            self.repository.path().to_path_buf(),
         )));
     }
 

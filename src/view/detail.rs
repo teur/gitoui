@@ -206,7 +206,8 @@ impl<'a> DetailView<'a> {
                     return;
                 }
                 KeyCode::Left => {
-                    self.content_width_percent = self.content_width_percent.saturating_sub(5).max(20);
+                    self.content_width_percent =
+                        self.content_width_percent.saturating_sub(5).max(20);
                     return;
                 }
                 KeyCode::Right => {
@@ -555,7 +556,13 @@ impl<'a> DetailView<'a> {
                 )
                 .ok()
             })
-            .map(|entry| entry.hunks.into_iter().flat_map(|hunk| hunk.lines).collect())
+            .map(|entry| {
+                entry
+                    .hunks
+                    .into_iter()
+                    .flat_map(|hunk| hunk.lines)
+                    .collect()
+            })
             .unwrap_or_default();
     }
 
@@ -627,25 +634,19 @@ impl<'a> DetailView<'a> {
     }
 
     fn split_areas(&self, area: Rect) -> [Rect; 2] {
-        let default_height = crate::view::adaptive_detail_height(
-            area.height,
-            self.ctx.ui_config.detail.height,
-            5,
+        let default_height =
+            crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5);
+        let detail_height = self.detail_height_override.unwrap_or(default_height).clamp(
+            5.min(area.height),
+            area.height.saturating_sub(5).max(5.min(area.height)),
         );
-        let detail_height = self
-            .detail_height_override
-            .unwrap_or(default_height)
-            .clamp(5.min(area.height), area.height.saturating_sub(5).max(5.min(area.height)));
         Layout::vertical([Constraint::Min(0), Constraint::Length(detail_height)]).areas(area)
     }
 
     fn adjust_detail_height(&mut self, delta: i16) {
         let Some(area) = self.view_area else { return };
-        let default = crate::view::adaptive_detail_height(
-            area.height,
-            self.ctx.ui_config.detail.height,
-            5,
-        );
+        let default =
+            crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5);
         let current = self.detail_height_override.unwrap_or(default) as i32;
         let min = 5.min(area.height) as i32;
         let max = area.height.saturating_sub(5).max(5.min(area.height)) as i32;
@@ -653,7 +654,9 @@ impl<'a> DetailView<'a> {
     }
 
     pub fn handle_mouse_drag(&mut self, col: u16, row: u16) -> bool {
-        let Some(divider) = self.resize_drag else { return false };
+        let Some(divider) = self.resize_drag else {
+            return false;
+        };
         match divider {
             ResizeDivider::TreeDetails => {
                 if let Some(area) = self.view_area {
@@ -667,8 +670,8 @@ impl<'a> DetailView<'a> {
                 if let Some(area) = self.detail_area {
                     if area.width > 0 {
                         let relative = col.saturating_sub(area.x) as u32;
-                        self.content_width_percent = ((relative * 100 / area.width as u32) as u16)
-                            .clamp(20, 80);
+                        self.content_width_percent =
+                            ((relative * 100 / area.width as u32) as u16).clamp(20, 80);
                     }
                 }
             }
@@ -681,12 +684,16 @@ impl<'a> DetailView<'a> {
     }
 
     pub fn handle_mouse_scroll(&mut self, col: u16, row: u16, down: bool, count: usize) -> bool {
-        let Some(view_area) = self.view_area else { return false };
+        let Some(view_area) = self.view_area else {
+            return false;
+        };
         if row < view_area.y || row >= view_area.y.saturating_add(view_area.height) {
             return false;
         }
 
-        let Some(detail_area) = self.detail_area else { return false };
+        let Some(detail_area) = self.detail_area else {
+            return false;
+        };
         if row < detail_area.y {
             let list_state = self.as_mut_list_state();
             for _ in 0..count {
@@ -701,8 +708,10 @@ impl<'a> DetailView<'a> {
                 + (detail_area.width as u32 * self.content_width_percent as u32 / 100) as u16;
             if col >= diff_x {
                 if down {
-                    self.commit_detail_state.preview_offset =
-                        self.commit_detail_state.preview_offset.saturating_add(count);
+                    self.commit_detail_state.preview_offset = self
+                        .commit_detail_state
+                        .preview_offset
+                        .saturating_add(count);
                 } else {
                     self.commit_detail_state.preview_offset = self
                         .commit_detail_state

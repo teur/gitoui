@@ -355,7 +355,8 @@ impl CommitDetail<'_> {
     /// The row of the value column where the list of changed files starts,
     /// for a panel drawn in `area` (the mouse maps a click to a file with it).
     pub fn changes_start_in(&self, area: Rect) -> usize {
-        self.contents(value_column_width(area, self.content_width_percent)).2
+        self.contents(value_column_width(area, self.content_width_percent))
+            .2
     }
 
     fn render_labels_paragraph(&self, lines: Vec<Line>, area: Rect, buf: &mut Buffer) {
@@ -469,9 +470,7 @@ impl CommitDetail<'_> {
             .iter()
             .map(|line| {
                 let (fg, prefix) = match &line.line_type {
-                    DiffLineType::Addition => {
-                        (self.ctx.color_theme.detail_file_change_add_fg, "+")
-                    }
+                    DiffLineType::Addition => (self.ctx.color_theme.detail_file_change_add_fg, "+"),
                     DiffLineType::Deletion => {
                         (self.ctx.color_theme.detail_file_change_delete_fg, "-")
                     }

@@ -278,6 +278,8 @@ pub struct UncommittedWidget<'a> {
     staged: &'a [UncommittedFile],
     untracked: &'a [UncommittedFile],
     ctx: Rc<AppContext>,
+    preview_path: &'a str,
+    preview_lines: &'a [crate::git::diff::DiffLine],
 }
 
 impl<'a> UncommittedWidget<'a> {
@@ -286,12 +288,16 @@ impl<'a> UncommittedWidget<'a> {
         staged: &'a [UncommittedFile],
         untracked: &'a [UncommittedFile],
         ctx: Rc<AppContext>,
+        preview_path: &'a str,
+        preview_lines: &'a [crate::git::diff::DiffLine],
     ) -> Self {
         Self {
             unstaged,
             staged,
             untracked,
             ctx,
+            preview_path,
+            preview_lines,
         }
     }
 }
@@ -326,7 +332,7 @@ impl<'a> StatefulWidget for UncommittedWidget<'a> {
                 .areas(area);
 
         self.render_files(files_area, buf, state);
-        self.render_action_bar(action_bar_area, buf, state);
+        self.render_diff_preview(action_bar_area, buf);
     }
 }
 
@@ -591,15 +597,14 @@ impl<'a> UncommittedWidget<'a> {
         Line::from("─".repeat(width).fg(self.ctx.color_theme.divider_fg))
     }
 
-    fn render_action_bar(&self, area: Rect, buf: &mut Buffer, state: &UncommittedState) {
-        // Action bar with top+left borders forming a corner with the content border
+    fn render_diff_preview(&self, area: Rect, buf: &mut Buffer) {
         let action_block = Block::default()
             .borders(Borders::TOP | Borders::LEFT)
             .style(Style::default().fg(self.ctx.color_theme.divider_fg));
         let inner = action_block.inner(area);
         action_block.render(area, buf);
 
-        // Inner: title + underline + spacer + actions
+        // Inner: title + underline + spacer + selected file diff
         let [action_title_area, action_underline_area, _action_spacer_area, action_actions_area] =
             Layout::vertical([
                 Constraint::Length(1),
@@ -610,7 +615,7 @@ impl<'a> UncommittedWidget<'a> {
             .areas(inner);
 
         // Render centered title
-        let title_text = "Git Actions";
+        let title_text = "Diff Preview";
         let title_len = title_text.chars().count() as u16;
         let title_pad = action_title_area.width.saturating_sub(title_len);
         let title_left = title_pad / 2;
@@ -640,38 +645,53 @@ impl<'a> UncommittedWidget<'a> {
         ]);
         Paragraph::new(underline_line).render(action_underline_area, buf);
 
-        // Action content padding matching left column
-        let action_block = Block::default().padding(Padding::new(2, 1, 0, 0));
-        let action_inner = action_block.inner(action_actions_area);
-        action_block.render(action_actions_area, buf);
-
-        let actions = &[
-            ("Stash", 'i'),
-            ("Commit", 'w'),
-            ("Clean Untracked", 'v'),
-            ("Blame", 'b'),
-        ];
-
+        let padded = Block::default().padding(Padding::new(2, 1, 0, 0));
+        let inner = padded.inner(action_actions_area);
+        padded.render(action_actions_area, buf);
         let mut lines = Vec::new();
-        for (i, (label, key)) in actions.iter().enumerate() {
-            let is_hovered = state.hovered_action == Some(i);
-            let style = if is_hovered {
-                Style::default().add_modifier(Modifier::REVERSED)
-            } else {
-                Style::default()
-            };
-            let key_style = style.add_modifier(Modifier::BOLD);
-            lines.push(Line::from(crate::text_fit::ellipsize_spans(
-                vec![
-                    Span::styled(label.to_string(), style),
-                    Span::styled(format!(" ({})", key), key_style),
-                ],
-                action_inner.width as usize,
+        if self.preview_path.is_empty() {
+            lines.push(Line::from(Span::styled(
+                "Select a changed file to preview",
+                Style::default().fg(self.ctx.color_theme.detail_label_fg),
             )));
+        } else {
+            lines.push(Line::from(Span::styled(
+                self.preview_path.to_string(),
+                Style::default().add_modifier(Modifier::BOLD),
+            )));
+            for diff_line in self
+                .preview_lines
+                .iter()
+                .take(inner.height.saturating_sub(1) as usize)
+            {
+                let (prefix, color) = match &diff_line.line_type {
+                    crate::git::diff::DiffLineType::Addition => {
+                        ("+", self.ctx.color_theme.detail_file_change_add_fg)
+                    }
+                    crate::git::diff::DiffLineType::Deletion => {
+                        ("-", self.ctx.color_theme.detail_file_change_delete_fg)
+                    }
+                    crate::git::diff::DiffLineType::HunkHeader => {
+                        ("", self.ctx.color_theme.detail_file_change_move_fg)
+                    }
+                    _ => (" ", self.ctx.color_theme.fg),
+                };
+                lines.push(Line::from(Span::styled(
+                    format!("{}{}", prefix, diff_line.content),
+                    Style::default().fg(color),
+                )));
+            }
+            if self.preview_lines.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    "No text diff available",
+                    Style::default().fg(self.ctx.color_theme.detail_label_fg),
+                )));
+            }
         }
-
-        let paragraph = Paragraph::new(lines).style(Style::default().fg(self.ctx.color_theme.fg));
-        paragraph.render(action_inner, buf);
+        Paragraph::new(lines)
+            .style(Style::default().fg(self.ctx.color_theme.fg))
+            .scroll((0, 0))
+            .render(inner, buf);
     }
 }
 

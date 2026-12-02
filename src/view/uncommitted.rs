@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use ratatui::{crossterm::event::KeyEvent, layout::Rect, Frame};
@@ -22,6 +23,9 @@ pub struct UncommittedView<'a> {
     pub untracked: Vec<UncommittedFile>,
     state: UncommittedState,
     detail_area: Option<Rect>,
+    repo_path: PathBuf,
+    preview_key: Option<(String, UncommittedSection)>,
+    preview_lines: Vec<crate::git::diff::DiffLine>,
 }
 
 impl<'a> UncommittedView<'a> {
@@ -32,6 +36,7 @@ impl<'a> UncommittedView<'a> {
         commit_list_state: Option<CommitListState<'a>>,
         ctx: Rc<AppContext>,
         tx: Sender,
+        repo_path: PathBuf,
     ) -> Self {
         let mut state = UncommittedState::default();
         // Select the first available file by default (Staged -> Unstaged -> Untracked)
@@ -54,6 +59,9 @@ impl<'a> UncommittedView<'a> {
             untracked,
             state,
             detail_area: None,
+            repo_path,
+            preview_key: None,
+            preview_lines: Vec::new(),
         }
     }
 
@@ -225,6 +233,30 @@ impl<'a> UncommittedView<'a> {
     }
 
     pub fn render(&mut self, f: &mut Frame, area: Rect) {
+        let selected = self
+            .state
+            .selected_file(&self.unstaged, &self.staged, &self.untracked);
+        let key = selected.map(|file| (file.path.clone(), self.state.section));
+        if key != self.preview_key {
+            self.preview_lines.clear();
+            if let Some((path, section)) = &key {
+                let entry = if *section == UncommittedSection::Untracked {
+                    crate::git::diff::DiffEntry::load_untracked_file(&self.repo_path, path).ok()
+                } else {
+                    crate::git::diff::DiffEntry::load_combined_uncommitted_for_file(
+                        &self.repo_path,
+                        path,
+                        3,
+                    )
+                    .ok()
+                    .flatten()
+                };
+                if let Some(entry) = entry {
+                    self.preview_lines = entry.hunks.into_iter().flat_map(|h| h.lines).collect();
+                }
+            }
+            self.preview_key = key;
+        }
         let detail_height = if self.commit_list_state.is_some() {
             crate::view::adaptive_detail_height(area.height, self.ctx.ui_config.detail.height, 5)
         } else {
@@ -246,6 +278,8 @@ impl<'a> UncommittedView<'a> {
             &self.staged,
             &self.untracked,
             self.ctx.clone(),
+            selected.map(|f| f.path.as_str()).unwrap_or(""),
+            &self.preview_lines,
         );
         f.render_stateful_widget(widget, detail_area, &mut self.state);
         self.detail_area = Some(detail_area);
@@ -272,29 +306,6 @@ impl<'a> UncommittedView<'a> {
             if col >= detail_area.x + (detail_area.width as f32 * 0.6) as u16
                 && row >= detail_area.y
             {
-                let action_bar_row = (row - detail_area.y).saturating_sub(4) as usize;
-                if action_bar_row == 0 {
-                    self.tx
-                        .send(AppEvent::OpenDialog(DialogKind::StashWithMessage));
-                } else if action_bar_row == 1 {
-                    self.tx
-                        .send(AppEvent::OpenDialog(DialogKind::CommitWithMessage));
-                } else if action_bar_row == 2 {
-                    self.tx
-                        .send(AppEvent::OpenDialog(DialogKind::CleanUntracked));
-                } else if action_bar_row == 3 {
-                    // Blame the file currently selected in the left-hand list.
-                    if let Some(file) =
-                        self.state
-                            .selected_file(&self.unstaged, &self.staged, &self.untracked)
-                    {
-                        if file.status != StatusType::Deleted {
-                            self.tx.send(AppEvent::OpenBlame {
-                                file_path: file.path.clone(),
-                            });
-                        }
-                    }
-                }
                 return;
             }
 
@@ -404,12 +415,7 @@ impl<'a> UncommittedView<'a> {
             if col >= detail_area.x + (detail_area.width as f32 * 0.6) as u16
                 && row >= detail_area.y
             {
-                let action_bar_row = (row - detail_area.y).saturating_sub(4) as usize;
-                self.state.hovered_action = if action_bar_row < 3 {
-                    Some(action_bar_row)
-                } else {
-                    None
-                };
+                self.state.hovered_action = None;
                 return;
             }
 
@@ -600,10 +606,9 @@ impl<'a> UncommittedView<'a> {
                 parts.push(global(crate::event::UserEvent::DiscardAll, "discard-all"));
             }
         }
-        // commit (w), stash (i) and clean-untracked (v) are deliberately
-        // omitted here, they all live in the right-hand "Git Actions" panel
-        // (see `widget/uncommitted.rs::render_action_bar`). Repeating them
-        // here would just clutter the bottom strip.
+        // Commit, stash, clean-untracked, and blame remain available through
+        // their keybindings. The right-hand panel is reserved for the diff
+        // preview.
         if !self.unstaged.is_empty() || !self.staged.is_empty() || !self.untracked.is_empty() {
             parts.push(global(crate::event::UserEvent::FileHistory, "history"));
         }
