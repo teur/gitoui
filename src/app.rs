@@ -207,8 +207,8 @@ impl Default for AppContext {
             current_branch_remote_state: None,
             repo_path: std::path::PathBuf::new(),
             graph_huge_repo_warning: false,
-            uncommitted_layout: std::rc::Rc::new(std::cell::Cell::new((60, None))),
-            commit_detail_width_percent: std::rc::Rc::new(std::cell::Cell::new(60)),
+            uncommitted_layout: std::rc::Rc::new(std::cell::Cell::new((40, None))),
+            commit_detail_width_percent: std::rc::Rc::new(std::cell::Cell::new(40)),
             commit_detail_height: std::rc::Rc::new(std::cell::Cell::new(None)),
             bg_full_load_in_progress: std::sync::atomic::AtomicBool::new(false),
         }

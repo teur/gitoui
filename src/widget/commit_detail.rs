@@ -140,7 +140,7 @@ impl<'a> CommitDetail<'a> {
             graph_color: None,
             pr_origin: None,
             preview_lines: &[],
-            content_width_percent: 60,
+            content_width_percent: 40,
         }
     }
 

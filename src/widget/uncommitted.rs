@@ -322,7 +322,7 @@ pub fn banner_rows(detail_width: u16, conflict_count: usize) -> usize {
     if conflict_count == 0 {
         return 0;
     }
-    let [files, _] = Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)])
+    let [files, _] = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
         .areas(Rect::new(0, 0, detail_width, 1));
     crate::text_fit::wrap_plain(&banner_text(conflict_count), files.width as usize).len()
 }

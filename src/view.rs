@@ -30,7 +30,7 @@ pub(crate) fn adaptive_detail_height(
     preferred_height: u16,
     min_height: u16,
 ) -> u16 {
-    let scaled_height = area_height.saturating_mul(3) / 5;
+    let scaled_height = area_height.saturating_mul(2) / 3;
     let target = preferred_height.max(min_height).max(scaled_height);
     target.min(area_height.saturating_sub(5)).max(1)
 }
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn adaptive_detail_height_grows_on_tall_terminals() {
-        assert_eq!(adaptive_detail_height(80, 16, 10), 48);
+        assert_eq!(adaptive_detail_height(80, 16, 10), 53);
     }
 
     #[test]
