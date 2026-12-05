@@ -1,0 +1,15 @@
+[tasks.build]
+description = "Build gitoui in debug mode"
+run = "cargo build"
+
+[tasks.release]
+description = "Build gitoui with release optimizations"
+run = "cargo build --release"
+
+[tasks.debug]
+description = "Run gitoui in debug mode"
+run = "cargo run"
+
+[tasks.run-release]
+description = "Run gitoui with release optimizations"
+run = "cargo run --release"

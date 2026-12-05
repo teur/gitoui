@@ -2406,6 +2406,15 @@ impl App<'_> {
         let area: Rect = terminal.size()?.into();
         let status_rows = self.notification_rows(area.width).len().max(1) as u16;
         let [_, view_area, _, _] = split_app_areas_with_header(area, status_rows);
+        // Image placements are anchored to terminal cells. When a split,
+        // notification, or terminal resize changes the view rectangle,
+        // redraw the graph so it is placed into the new area and remove
+        // placements left behind in the old one.
+        if self.app_status.view_area != view_area {
+            let graph_ids = self.view.graph_image_ids_sorted();
+            let _ = self.ctx.image_protocol.delete_images(&graph_ids);
+            self.view.clear_graph_images();
+        }
         self.update_state(view_area);
         if matches!(self.view, View::Terminal(_)) {
             if let Some(session) = self.shell.session() {

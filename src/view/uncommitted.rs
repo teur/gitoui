@@ -24,6 +24,7 @@ pub struct UncommittedView<'a> {
     state: UncommittedState,
     detail_area: Option<Rect>,
     view_area: Option<Rect>,
+    cached_list_height: u16,
     detail_height_override: Option<u16>,
     repo_path: PathBuf,
     preview_key: Option<(String, UncommittedSection)>,
@@ -66,6 +67,7 @@ impl<'a> UncommittedView<'a> {
             state,
             detail_area: None,
             view_area: None,
+            cached_list_height: 0,
             detail_height_override,
             repo_path,
             preview_key: None,
@@ -334,7 +336,7 @@ impl<'a> UncommittedView<'a> {
     }
 
     pub fn update_layout(&mut self, area: Rect) {
-        if let Some(ref mut list_state) = self.commit_list_state {
+        if self.commit_list_state.is_some() {
             let default = crate::view::adaptive_detail_height(
                 area.height,
                 self.ctx.ui_config.detail.height,
@@ -349,7 +351,22 @@ impl<'a> UncommittedView<'a> {
                 ratatui::layout::Constraint::Length(detail_height),
             ])
             .areas(area);
-            list_state.update_height(list_area.height as usize);
+            // Image placements can outlive the list cells when the divider
+            // moves. Delete their IDs as well as the old rows so this also
+            // clears Kitty Unicode placements; prepare_graph_uploads will
+            // upload only the rows visible in the new list area.
+            if self.cached_list_height > list_area.height {
+                let graph_ids = self.graph_image_ids_sorted();
+                let _ = self.ctx.image_protocol.delete_images(&graph_ids);
+                for y in area.y + list_area.height..area.y + self.cached_list_height {
+                    let _ = self.ctx.image_protocol.delete_row(y);
+                }
+                self.clear_graph_images();
+            }
+            self.cached_list_height = list_area.height;
+            if let Some(ref mut list_state) = self.commit_list_state {
+                list_state.update_height(list_area.height as usize);
+            }
         }
     }
 

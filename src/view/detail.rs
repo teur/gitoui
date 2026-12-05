@@ -120,6 +120,7 @@ pub struct DetailView<'a> {
     ctx: Rc<AppContext>,
     tx: Sender,
     list_height: usize,
+    cached_list_area_height: u16,
     detail_area: Option<Rect>,
     view_area: Option<Rect>,
     detail_height_override: Option<u16>,
@@ -160,6 +161,7 @@ impl<'a> DetailView<'a> {
             ctx,
             tx,
             list_height: 0,
+            cached_list_area_height: 0,
             detail_area: None,
             view_area: None,
             detail_height_override,
@@ -573,6 +575,15 @@ impl<'a> DetailView<'a> {
 
     pub fn update_layout(&mut self, area: Rect) {
         let [list_area, _] = self.split_areas(area);
+        // Kitty placements survive buffer redraws. Remove graph rows that
+        // were visible before a divider resize but now fall into the detail
+        // pane.
+        if self.cached_list_area_height > list_area.height {
+            for y in area.y + list_area.height..area.y + self.cached_list_area_height {
+                let _ = self.ctx.image_protocol.delete_row(y);
+            }
+        }
+        self.cached_list_area_height = list_area.height;
         self.list_height = list_area.height as usize;
         self.as_mut_list_state()
             .update_height(list_area.height as usize);
