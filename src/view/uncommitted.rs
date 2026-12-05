@@ -109,6 +109,27 @@ impl<'a> UncommittedView<'a> {
         }
 
         match event {
+            // These scroll bindings target the diff preview in this view.
+            // The file list remains navigable with Up/Down (or j/k), while
+            // the mouse wheel continues to scroll whichever pane is under it.
+            UserEvent::ScrollDown => self.scroll_preview_by(true, count),
+            UserEvent::ScrollUp => self.scroll_preview_by(false, count),
+            UserEvent::PageDown => {
+                let page = self.preview_page_height();
+                self.scroll_preview_by(true, page.saturating_mul(count));
+            }
+            UserEvent::PageUp => {
+                let page = self.preview_page_height();
+                self.scroll_preview_by(false, page.saturating_mul(count));
+            }
+            UserEvent::HalfPageDown => {
+                let page = self.preview_page_height() / 2;
+                self.scroll_preview_by(true, page.max(1).saturating_mul(count));
+            }
+            UserEvent::HalfPageUp => {
+                let page = self.preview_page_height() / 2;
+                self.scroll_preview_by(false, page.max(1).saturating_mul(count));
+            }
             UserEvent::NavigateDown => {
                 for _ in 0..count {
                     self.state.select_next_global(
@@ -125,16 +146,6 @@ impl<'a> UncommittedView<'a> {
                         self.unstaged.len(),
                         self.untracked.len(),
                     );
-                }
-            }
-            UserEvent::ScrollDown => {
-                for _ in 0..count {
-                    self.state.scroll_down();
-                }
-            }
-            UserEvent::ScrollUp => {
-                for _ in 0..count {
-                    self.state.scroll_up();
                 }
             }
             UserEvent::NavigateRight => {
@@ -268,6 +279,20 @@ impl<'a> UncommittedView<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn preview_page_height(&self) -> usize {
+        self.detail_area
+            .map(|area| area.height.saturating_sub(4).max(1) as usize)
+            .unwrap_or(1)
+    }
+
+    fn scroll_preview_by(&mut self, down: bool, lines: usize) {
+        if down {
+            self.state.preview_offset = self.state.preview_offset.saturating_add(lines);
+        } else {
+            self.state.preview_offset = self.state.preview_offset.saturating_sub(lines);
         }
     }
 
